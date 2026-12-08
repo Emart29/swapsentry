@@ -78,7 +78,7 @@ def decide(sheet: FactSheet, context: dict) -> Verdict:
     if (x := f("dev_pct")) and x.value > LIMITS["warn_dev_pct"]:
         v.flag("warn", "The developer wallet holds a large share.", [x.id])
     if (x := f("pool_age_days")) and x.value < LIMITS["warn_pool_age_days"]:
-        v.flag("warn", "The deepest pool is only days old.", [x.id])
+        v.flag("warn", "The deepest pool is new: under three days old.", [x.id])
     if (x := f("gt_score")) and x.value < LIMITS["warn_gt_score"]:
         v.flag("warn", "GeckoTerminal gives it a low trust score.", [x.id])
     if not v.reasons:
