@@ -12,7 +12,10 @@ from .verdict import Verdict
 
 TAG = re.compile(r"\[(F\d+)\]")
 # Fixed terms that name a window or a group, not a figure.
-FIXED_TERMS = re.compile(r"\b(24h|24-hour|top 10|30-day)\b", re.I)
+FIXED_TERMS = re.compile(r"\b(24h|24-hour|top 10|top ten|twenty-four[- ]hours?)\b", re.I)
+# Spelled-out numbers that would state a figure no fact backs ("thirty days").
+NUMBER_WORDS = re.compile(r"\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|"
+                          r"sixty|seventy|eighty|ninety|hundred|thousand|million|billion)\b", re.I)
 # Which facts each section may cite, so a correct value cannot be attached to the wrong claim.
 SECTION_FACTS = {
     "Market": {"price_usd", "market_cap_usd", "fdv_usd", "pool_change_24h", "change_30d", "high_30d", "low_30d",
@@ -29,7 +32,8 @@ UNIT_AFTER_TAG = re.compile(r"\[F\d+\]\s*(hours?|days?|minutes?|weeks?|months?|y
 SYSTEM = """You write short due-diligence memos about Solana tokens for traders and trading agents.
 You receive a numbered list of facts. Rules:
 - Every figure must be cited as its tag, for example "the price is [F1]". Never write a digit yourself:
-  no numbers, dates, percentages or amounts outside tags.
+  no numbers, dates, percentages or amounts outside tags, and no numbers spelled out as words.
+- To say how long the price history is, cite its length fact, for example "over [F19] of price history".
 - Use only the facts given. If something is not in the list, say it is not available.
 - A tag already carries its unit ($, %, days). Never put a unit or time word after a tag.
 - Use a tag only for the quantity its label names, and only in its section: Market cites price, market cap,
@@ -62,7 +66,7 @@ def stray_numbers(text: str, context: dict) -> list[str]:
         if word:
             clean = clean.replace(word, "")
     clean = re.sub(r"^#+ .*$", "", clean, flags=re.M)
-    return re.findall(r"\d[\d,.]*", clean)
+    return re.findall(r"\d[\d,.]*", clean) + [w.lower() for w in NUMBER_WORDS.findall(clean)]
 
 
 def unknown_tags(text: str, known: set[str]) -> list[str]:

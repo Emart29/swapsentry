@@ -140,3 +140,10 @@ def test_unexpected_response_shape_drops_the_fact_instead_of_crashing():
     bundle, _ = build(data)
     assert "top1_pct" not in {f["key"] for f in bundle["facts"]}
     assert bundle["check"]["status"] == "VERIFIED"
+
+
+def test_number_spelled_out_in_words_is_caught_but_fixed_terms_are_not():
+    bundle, bodies = build(responses())
+    bundle["memo"] += "\nThe top ten wallets traded over the last twenty-four hours, the highest in thirty days."
+    report = check(bundle, bodies, FakeFetcher(responses()))
+    assert report["stray_numbers"] == ["thirty"]
