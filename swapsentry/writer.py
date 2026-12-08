@@ -2,6 +2,7 @@
 
 import os
 import re
+import time
 
 import httpx
 
@@ -52,9 +53,14 @@ def _llm_config() -> tuple[str, str, str] | None:
 
 
 def _ask(config: tuple[str, str, str], messages: list[dict]) -> str:
+    """One chat completion, retried while the provider reports it is busy."""
     base, key, model = config
-    r = httpx.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"}, timeout=120,
-                   json={"model": model, "messages": messages, "temperature": 0.2})
+    for attempt in range(4):
+        r = httpx.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"}, timeout=120,
+                       json={"model": model, "messages": messages, "temperature": 0.2})
+        if r.status_code not in (429, 500, 502, 503) or attempt == 3:
+            break
+        time.sleep(2 * (attempt + 1))
     r.raise_for_status()
     return r.json()["choices"][0]["message"]["content"].strip()
 

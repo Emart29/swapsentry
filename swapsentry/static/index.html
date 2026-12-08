@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SwapSentry</title>
+<script src="https://unpkg.com/@solana/web3.js@1.98.0/lib/index.iife.min.js"></script>
+<style>
+:root { --bg:#0f1115; --card:#171a21; --line:#272b35; --text:#e8eaf0; --muted:#9aa1b2; --accent:#7aa2ff;
+        --allow:#2fbf71; --warn:#e7a93a; --block:#ef5d5d; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.55 system-ui, -apple-system, Segoe UI, sans-serif; }
+main { max-width:980px; margin:0 auto; padding:28px 16px 60px; }
+h1 { font-size:26px; margin:0 0 4px; } h2 { font-size:17px; margin:22px 0 8px; } h3 { font-size:15px; margin:16px 0 4px; }
+.sub { color:var(--muted); margin:0 0 20px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:16px; }
+label { display:block; color:var(--muted); font-size:13px; margin-bottom:4px; }
+input { width:100%; background:#0c0e12; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:10px; font:inherit; }
+.row { display:grid; grid-template-columns: 1fr 160px; gap:12px; }
+.buttons { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+button { background:var(--accent); color:#0b0d12; border:0; border-radius:8px; padding:10px 14px; font:600 14px system-ui; cursor:pointer; }
+button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
+button:disabled { opacity:.5; cursor:wait; }
+.examples { margin-top:10px; color:var(--muted); font-size:13px; }
+.examples a { color:var(--accent); cursor:pointer; margin-right:10px; }
+.badge { display:inline-block; padding:3px 10px; border-radius:999px; font-weight:700; font-size:13px; letter-spacing:.03em; }
+.allow { background:color-mix(in srgb, var(--allow) 20%, transparent); color:var(--allow); }
+.warn { background:color-mix(in srgb, var(--warn) 20%, transparent); color:var(--warn); }
+.block { background:color-mix(in srgb, var(--block) 20%, transparent); color:var(--block); }
+.verified { background:color-mix(in srgb, var(--allow) 20%, transparent); color:var(--allow); }
+.blocked { background:color-mix(in srgb, var(--block) 20%, transparent); color:var(--block); }
+.meta { color:var(--muted); font-size:13px; }
+.tag { color:var(--accent); cursor:pointer; font-size:12px; border:1px solid var(--line); border-radius:6px; padding:0 4px; margin-left:2px; }
+ul.reasons { padding-left:18px; margin:6px 0; }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { color:var(--muted); font-weight:600; }
+td.ok { color:var(--allow); } td.bad { color:var(--block); }
+a { color:var(--accent); }
+.wrap { overflow-x:auto; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; word-break:break-all; }
+#status { margin-top:10px; color:var(--muted); min-height:20px; }
+tr.hl { background:#20263a; }
+@media (max-width:640px) { .row { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>SwapSentry</h1>
+  <p class="sub">Due-diligence memos for Solana tokens where every number is checked. Each figure comes from a CoinGecko or Jupiter
+    response, a separate checker re-fetches all of them before the memo is released, and the memo's hash is written to Solana.</p>
+
+  <div class="card">
+    <div class="row">
+      <div><label for="mint">Token mint address</label><input id="mint" placeholder="e.g. DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"></div>
+      <div><label for="usd">Buy size (USDC)</label><input id="usd" type="number" value="100" min="1"></div>
+    </div>
+    <div class="buttons">
+      <button id="pay">Pay with Phantom</button>
+      <button id="free" class="ghost">Free check</button>
+    </div>
+    <div class="examples">Try: <a data-mint="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</a>
+      <a data-mint="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP</a>
+      <a data-mint="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</a>
+      <a id="fresh">a pool created minutes ago</a></div>
+    <div id="status"></div>
+  </div>
+
+  <div id="out"></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let cfg = null;
+
+async function api(path, body) {
+  const r = await fetch(path, body ? {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(body)} : {});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || r.statusText);
+  return data;
+}
+function status(t) { $("#status").textContent = t; }
+function busy(b) { $("#pay").disabled = $("#free").disabled = b; }
+
+function fmtVal(v) { return typeof v === "number" ? (Math.abs(v) < 0.01 ? v.toPrecision(4) : v.toLocaleString(undefined,{maximumFractionDigits:4})) : String(v); }
+
+function memoHtml(md) {
+  return md.split(/\n/).map((line) => {
+    const h = line.match(/^##\s+(.*)/);
+    let t = esc(h ? h[1] : line).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+      .replace(/\[(F\d+)\]/g, '<span class="tag" data-fact="$1">$1</span>');
+    return h ? `<h3>${t}</h3>` : (line.trim() ? `<p>${t}</p>` : "");
+  }).join("");
+}
+
+function render(m) {
+  const d = m.verdict.decision, c = m.check;
+  const rec = Object.fromEntries(m.receipts.map((r) => [r.id, r]));
+  const rows = (c.facts || []).map((r) => {
+    const f = m.facts.find((x) => x.id === r.id) || {};
+    const links = (f.receipts || []).map((id) => `<a href="${esc(rec[id]?.url)}" target="_blank" rel="noopener">${id}</a>`).join(" ");
+    return `<tr id="row-${r.id}"><td>${r.id}</td><td>${esc(r.label)}</td><td class="mono">${esc(fmtVal(r.value))}</td>
+      <td class="mono">${esc(fmtVal(r.recheck))}</td><td class="${r.ok ? "ok" : "bad"}">${r.ok ? "matches" : "differs"}</td><td>${links}</td></tr>`;
+  }).join("");
+  const receipts = m.receipts.map((r) => `<tr><td>${r.id}</td><td>${esc(r.source)}</td><td class="mono"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.path)}</a></td>
+      <td class="mono">${esc(r.fetched_at)}</td><td class="mono">${esc(r.sha256.slice(0,16))}…</td></tr>`).join("");
+  const oc = m.onchain || {};
+  const chainHtml = oc.signature
+    ? `Hash recorded on Solana ${esc(oc.cluster)}: <a href="${esc(oc.explorer)}" target="_blank" rel="noopener">${esc(oc.signature.slice(0,20))}…</a>
+       <button class="ghost" id="verify" data-sig="${esc(oc.signature)}">Verify against Solana</button><div id="verifyout" class="meta"></div>`
+    : `<span class="meta">Not recorded onchain${oc.error ? ": " + esc(oc.error) : ""}.</span>`;
+  const pay = m.payment ? `<div class="meta">Paid ${m.payment.lamports / 1e9} SOL by <span class="mono">${esc(m.payment.payer)}</span></div>` : "";
+  $("#out").innerHTML = `
+    <div class="card">
+      <div><span class="badge ${d}">${d.toUpperCase()}</span> <span class="badge ${c.status.toLowerCase()}">${esc(c.status)}</span>
+        <b style="margin-left:6px">${esc(m.token.name)} (${esc(m.token.symbol)})</b> <span class="meta">for a ${m.swap_usd} USDC buy</span></div>
+      <div class="meta mono" style="margin-top:6px">${esc(m.token.address)}</div>
+      <ul class="reasons">${m.verdict.reasons.map((r) => `<li><span class="badge ${r.level}">${r.level}</span> ${esc(r.text)} ${r.facts.map((f) => `<span class="tag" data-fact="${f}">${f}</span>`).join("")}</li>`).join("")}</ul>
+      <div class="meta">Written by ${esc(m.writer)} · ${esc(m.created_at)} · memo <a href="/memo/${m.id}">${m.id}</a></div>
+      ${pay}
+    </div>
+    <div class="card"><h2 style="margin-top:0">Memo</h2>${memoHtml(m.memo)}</div>
+    <div class="card"><h2 style="margin-top:0">Check: every fact recomputed from a fresh fetch</h2>
+      <div class="meta">Checked ${esc(c.checked_at)}. Numbers typed outside a fact: ${c.stray_numbers.length ? esc(c.stray_numbers.join(", ")) : "none"}.
+        <button class="ghost" id="recheck">Recheck now</button></div>
+      <div class="wrap"><table><tr><th>Fact</th><th>What</th><th>In memo</th><th>Recheck</th><th></th><th>Receipt</th></tr>${rows}</table></div></div>
+    <div class="card"><h2 style="margin-top:0">Receipts</h2><div class="wrap"><table><tr><th>Id</th><th>Source</th><th>Call</th><th>Fetched</th><th>SHA-256</th></tr>${receipts}</table></div>
+      <p class="meta">Data: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko API</a> (onchain DEX data) and Jupiter quotes.</p></div>
+    <div class="card"><h2 style="margin-top:0">Proof on Solana</h2>${chainHtml}<div class="meta mono" style="margin-top:8px">memo hash ${esc(m.hash)}</div></div>`;
+  $("#out").querySelectorAll(".tag").forEach((t) => t.onclick = () => {
+    const row = document.getElementById("row-" + t.dataset.fact); if (!row) return;
+    document.querySelectorAll("tr.hl").forEach((r) => r.classList.remove("hl")); row.classList.add("hl");
+    row.scrollIntoView({behavior:"smooth", block:"center"});
+  });
+  $("#recheck").onclick = async () => { status("Rechecking every fact against fresh data…");
+    const r = await api(`/api/memo/${m.id}/recheck`, {}); m.check = r; render(m); status(`Recheck: ${r.status}.`); };
+  const v = $("#verify"); if (v) v.onclick = async () => { $("#verifyout").textContent = "Reading the transaction from Solana…";
+    try { const r = await api(`/api/verify/${v.dataset.sig}`);
+      $("#verifyout").innerHTML = r.match ? `Match: the onchain hash equals this memo's recomputed hash, verdict <b>${esc(r.onchain.decision)}</b>, slot ${r.onchain.slot}.`
+        : `No match. ${esc(r.reason || "")}`; } catch (e) { $("#verifyout").textContent = e.message; } };
+}
+
+async function freeCheck() {
+  busy(true); status("Fetching CoinGecko and Jupiter data, writing the memo and checking every figure…");
+  try { const m = await api("/api/memo/free", {mint: $("#mint").value.trim(), usd: +$("#usd").value});
+    history.pushState({}, "", `/memo/${m.id}`); render(m); status(""); }
+  catch (e) { status(e.message); } finally { busy(false); }
+}
+
+async function payCheck() {
+  const provider = window.phantom?.solana;
+  if (!provider?.isPhantom) { status("Phantom was not found. Install it, or use the free check."); return; }
+  if (!cfg.recipient) { status("This server has no wallet set up to receive payments."); return; }
+  busy(true);
+  try {
+    const { publicKey } = await provider.connect();
+    const req = await api("/api/request", {mint: $("#mint").value.trim(), usd: +$("#usd").value});
+    const w3 = solanaWeb3, conn = new w3.Connection(cfg.rpc, "confirmed");
+    const tx = new w3.Transaction().add(
+      w3.SystemProgram.transfer({fromPubkey: publicKey, toPubkey: new w3.PublicKey(req.recipient), lamports: req.price_lamports}),
+      new w3.TransactionInstruction({keys: [{pubkey: publicKey, isSigner: true, isWritable: true}],
+        programId: new w3.PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"), data: new TextEncoder().encode(req.memo)}));
+    tx.feePayer = publicKey;
+    const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash();
+    tx.recentBlockhash = blockhash;
+    status(`Approve the ${req.price_lamports / 1e9} SOL payment on ${cfg.cluster} in Phantom…`);
+    const { signature } = await provider.signAndSendTransaction(tx);
+    status("Waiting for the payment to confirm…");
+    await conn.confirmTransaction({signature, blockhash, lastValidBlockHeight}, "confirmed");
+    status("Payment confirmed. Writing and checking the memo…");
+    const m = await api("/api/memo/paid", {nonce: req.nonce, signature});
+    history.pushState({}, "", `/memo/${m.id}`); render(m); status("");
+  } catch (e) { status(e.message || String(e)); } finally { busy(false); }
+}
+
+document.querySelectorAll(".examples a[data-mint]").forEach((a) => a.onclick = () => { $("#mint").value = a.dataset.mint; });
+$("#fresh").onclick = async () => { status("Looking up the newest Solana pools…");
+  try { const r = await api("/api/fresh"); $("#mint").value = r.mint; status(`Newest pool: ${r.name}.`); } catch (e) { status(e.message); } };
+$("#free").onclick = freeCheck; $("#pay").onclick = payCheck;
+
+(async () => {
+  cfg = await api("/api/config");
+  if (!cfg.free_mode) $("#free").style.display = "none";
+  $("#pay").textContent = `Pay ${cfg.price_lamports / 1e9} SOL with Phantom (${cfg.cluster})`;
+  const id = location.pathname.match(/^\/memo\/(\w+)/);
+  if (id) { try { render(await api(`/api/memo/${id[1]}`)); } catch (e) { status(e.message); } }
+})();
+</script>
+</body>
+</html>
