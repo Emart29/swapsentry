@@ -6,6 +6,8 @@ Jupiter response that SwapSentry keeps as a receipt. A separate checker fetches 
 recomputes every figure before the memo goes out. The memo's hash is then written to Solana, so anyone can check
 later that the memo they are reading is the one that was issued.
 
+**Live demo:** https://swapsentry-production.up.railway.app (Solana devnet; the free check needs no wallet)
+
 Built for the Long Tail hackathon (CoinGecko API × Superteam), AI Agents track. All code was written from
 Dec 8, 2026.
 
@@ -167,7 +169,9 @@ into the memo, a fact used in the wrong section, a unit word after a fact, and a
   token itself. On fresh memecoins this happens often, and the memo says so.
 - CoinGecko's endpoints can disagree with each other (a pool's liquidity above the token's total across pools).
   SwapSentry reports both as they are.
-- The memo store is local files. Verifying a record needs the server that holds the memo.
+- The memo store is files on the server (a Railway volume for the live demo). Verifying a record needs the server
+  that holds the memo.
+- The live demo allows 30 free checks an hour across all visitors; paid checks with Phantom have no limit.
 - Not financial advice.
 
 ## License
