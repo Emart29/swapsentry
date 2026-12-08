@@ -67,6 +67,10 @@ tr.hl { background:#20263a; }
   </div>
 
   <div id="out"></div>
+
+  <div class="card" id="feedcard"><h2 style="margin-top:0">Checked on its own</h2>
+    <p class="meta">Watch mode picks up new and trending Solana pools, writes and checks a memo for each new token, and records it on Solana.</p>
+    <div class="wrap"><table id="feed"><tr><th>When (UTC)</th><th>Token</th><th>Verdict</th><th>Check</th><th>Main reason</th><th>Memo</th><th>Solana</th></tr></table></div></div>
 </main>
 <script>
 const $ = (s) => document.querySelector(s);
@@ -179,8 +183,21 @@ $("#fresh").onclick = async () => { status("Looking up the newest Solana poolsâ€
   try { const r = await api("/api/fresh"); $("#mint").value = r.mint; status(`Newest pool: ${r.name}.`); } catch (e) { status(e.message); } };
 $("#free").onclick = freeCheck; $("#pay").onclick = payCheck;
 
+async function loadFeed() {
+  const rows = await api("/api/feed");
+  if (!rows.length) { $("#feedcard").style.display = "none"; return; }
+  $("#feed").innerHTML += rows.map((e) => {
+    const main = e.reasons.find((r) => r.level === e.decision) || e.reasons[0] || {text: ""};
+    return `<tr><td class="mono" style="white-space:nowrap">${esc(e.at.replace("T", " ").slice(0, 16))}</td><td>${esc(e.symbol)}</td>
+      <td><span class="badge ${e.decision}">${e.decision}</span></td><td><span class="badge ${e.check.toLowerCase()}">${esc(e.check)}</span></td>
+      <td>${esc(main.text)}</td><td><a href="/memo/${e.memo_id}">${e.memo_id}</a></td>
+      <td>${e.explorer ? `<a href="${esc(e.explorer)}" target="_blank" rel="noopener">tx</a>` : ""}</td></tr>`;
+  }).join("");
+}
+
 (async () => {
   cfg = await api("/api/config");
+  loadFeed();
   if (!cfg.free_mode) $("#free").style.display = "none";
   $("#pay").textContent = `Pay ${cfg.price_lamports / 1e9} SOL with Phantom (${cfg.cluster})`;
   const id = location.pathname.match(/^\/memo\/(\w+)/);

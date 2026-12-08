@@ -15,6 +15,7 @@ from . import chain
 from .checker import check
 from .memo import MEMO_DIR, build, load, save, seal
 from .receipts import Fetcher
+from .watch import feed_path
 
 STATIC = Path(__file__).parent / "static"
 PRICE_LAMPORTS = int(os.environ.get("SWAPSENTRY_PRICE_LAMPORTS", "1000000"))  # 0.001 SOL
@@ -90,6 +91,15 @@ def config() -> dict:
         recipient = None
     return {"cluster": chain.cluster(), "rpc": chain.rpc_url(), "recipient": recipient,
             "price_lamports": PRICE_LAMPORTS, "free_mode": FREE_MODE}
+
+
+@app.get("/api/feed")
+def feed(limit: int = 20) -> list[dict]:
+    """The latest memos watch mode wrote on its own, newest first."""
+    path = feed_path()
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines()[-limit:]][::-1]
 
 
 @app.get("/api/fresh")
