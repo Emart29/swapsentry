@@ -47,7 +47,9 @@ def keypair_path() -> Path:
 
 
 def service_keypair() -> Keypair:
-    """The wallet that signs memo records. Its file stays out of the repository."""
+    """The wallet that signs memo records: SWAPSENTRY_KEYPAIR_JSON (a hosting secret) or a file kept out of git."""
+    if os.environ.get("SWAPSENTRY_KEYPAIR_JSON"):
+        return Keypair.from_bytes(bytes(json.loads(os.environ["SWAPSENTRY_KEYPAIR_JSON"])))
     path = keypair_path()
     if not path.exists():
         raise RuntimeError(f"No service keypair at {path}. Run `python -m swapsentry keypair` and fund it.")

@@ -15,16 +15,19 @@ from . import chain
 from .checker import check
 from .memo import MEMO_DIR, build, load, save, seal
 from .receipts import Fetcher
-from .watch import feed_path
+from .watch import feed_path, watch
 
 STATIC = Path(__file__).parent / "static"
 PRICE_LAMPORTS = int(os.environ.get("SWAPSENTRY_PRICE_LAMPORTS", "1000000"))  # 0.001 SOL
 FREE_MODE = os.environ.get("SWAPSENTRY_FREE", "1") == "1"
+FREE_PER_HOUR = int(os.environ.get("SWAPSENTRY_FREE_PER_HOUR", "30"))  # across all visitors
+WATCH_INTERVAL_S = int(os.environ.get("SWAPSENTRY_WATCH_INTERVAL", "0"))  # 0 keeps watch mode off
 REQUEST_TTL_S = 900
 
 app = FastAPI(title="SwapSentry")
 lock = threading.Lock()
 pending: dict[str, dict] = {}
+free_calls: list[float] = []
 
 
 class MemoRequest(BaseModel):
@@ -71,6 +74,12 @@ def summary(bundle: dict) -> dict:
             "verdict": bundle["verdict"], "check": {k: v for k, v in bundle["check"].items()}, "writer": bundle["writer"],
             "memo": bundle["memo_rendered"], "facts": bundle["facts"], "receipts": bundle["receipts"],
             "created_at": bundle["created_at"], "onchain": bundle.get("onchain"), "payment": bundle.get("payment")}
+
+
+@app.on_event("startup")
+def start_watch() -> None:
+    if WATCH_INTERVAL_S > 0:
+        threading.Thread(target=watch, args=(100.0, 3, WATCH_INTERVAL_S, True, None), daemon=True).start()
 
 
 @app.get("/")
@@ -145,6 +154,12 @@ def paid_memo(req: PaidMemo) -> dict:
 def free_memo(req: MemoRequest) -> dict:
     if not FREE_MODE:
         raise HTTPException(403, "Free mode is off on this server. Pay with a Solana wallet.")
+    with lock:
+        now = time.time()
+        free_calls[:] = [t for t in free_calls if now - t < 3600]
+        if len(free_calls) >= FREE_PER_HOUR:
+            raise HTTPException(429, "The free checks for this hour are used up. Pay with Phantom on devnet, or try later.")
+        free_calls.append(now)
     return _issue(req.mint, req.usd, None)
 
 
