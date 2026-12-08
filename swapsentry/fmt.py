@@ -21,5 +21,9 @@ def fmt(value: Any, unit: str) -> str:
     if unit == "count":
         return f"{value:,.0f}"
     if unit == "days":
-        return f"{value:.0f} days" if float(value).is_integer() else f"{value:.1f} days"
+        if value < 1:
+            return f"{value * 24:.1f} hours"
+        if float(value).is_integer():
+            return f"{value:.0f} day" + ("" if value == 1 else "s")
+        return f"{value:.1f} days"
     return f"{value:.2f}"
