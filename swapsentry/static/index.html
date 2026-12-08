@@ -122,6 +122,7 @@ function render(m) {
     <div class="card"><h2 style="margin-top:0">Memo</h2>${memoHtml(m.memo)}</div>
     <div class="card"><h2 style="margin-top:0">Check: every fact recomputed from a fresh fetch</h2>
       <div class="meta">Checked ${esc(c.checked_at)}. Numbers typed outside a fact: ${c.stray_numbers.length ? esc(c.stray_numbers.join(", ")) : "none"}.
+        Facts used for the wrong claim: ${(c.misused_tags || []).length ? esc(c.misused_tags.join("; ")) : "none"}.
         <button class="ghost" id="recheck">Recheck now</button></div>
       <div class="wrap"><table><tr><th>Fact</th><th>What</th><th>In memo</th><th>Recheck</th><th></th><th>Receipt</th></tr>${rows}</table></div></div>
     <div class="card"><h2 style="margin-top:0">Receipts</h2><div class="wrap"><table><tr><th>Id</th><th>Source</th><th>Call</th><th>Fetched</th><th>SHA-256</th></tr>${receipts}</table></div>

@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from .facts import PCT_POINTS, TOLERANCE, evaluate
 from .receipts import Fetcher, sha256
-from .writer import stray_numbers, unknown_tags
+from .writer import misused_tags, stray_numbers, unknown_tags
 
 
 def agrees(old, new, unit: str, tolerance: str) -> bool:
@@ -40,9 +40,10 @@ def check(bundle: dict, bodies: dict, fetcher: Fetcher | None = None) -> dict:
     context = bundle["token"]
     stray = stray_numbers(bundle["memo"], context)
     unknown = unknown_tags(bundle["memo"], {f["id"] for f in bundle["facts"]})
+    misused = misused_tags(bundle["memo"], bundle["facts"])
     failed = [r["id"] for r in rows if not r["ok"]]
-    status = "VERIFIED" if not (failed or stray or unknown or tampered) else "BLOCKED"
+    status = "VERIFIED" if not (failed or stray or unknown or misused or tampered) else "BLOCKED"
     return {"status": status, "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "facts": rows, "failed_facts": failed, "stray_numbers": stray, "unknown_tags": unknown,
+            "facts": rows, "failed_facts": failed, "stray_numbers": stray, "unknown_tags": unknown, "misused_tags": misused,
             "tampered_receipts": tampered}
 

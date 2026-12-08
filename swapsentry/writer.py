@@ -13,13 +13,29 @@ from .verdict import Verdict
 TAG = re.compile(r"\[(F\d+)\]")
 # Fixed terms that name a window or a group, not a figure.
 FIXED_TERMS = re.compile(r"\b(24h|24-hour|top 10|30-day)\b", re.I)
-SECTIONS = ["Market", "Liquidity and trading", "Holders", "Security", "This swap"]
+# Which facts each section may cite, so a correct value cannot be attached to the wrong claim.
+SECTION_FACTS = {
+    "Market": {"price_usd", "market_cap_usd", "fdv_usd", "pool_change_24h", "change_30d", "high_30d", "low_30d",
+               "days_traded"},
+    "Liquidity and trading": {"reserve_usd", "pool_liquidity", "volume_24h", "pool_age_days", "pool_vol_liq",
+                              "days_traded"},
+    "Holders": {"holders", "top10_pct", "top1_pct", "dev_pct"},
+    "Security": {"mint_authority", "freeze_authority", "honeypot", "gt_score", "gt_verified"},
+    "This swap": {"quote_price", "quote_gap", "quote_impact", "price_usd", "pool_liquidity"},
+}
+UNIT_AFTER_TAG = re.compile(r"\[F\d+\]\s*(hours?|days?|minutes?|weeks?|months?|years?|percent|%|dollars|usd|usdc|sol)\b",
+                            re.I)
 
 SYSTEM = """You write short due-diligence memos about Solana tokens for traders and trading agents.
 You receive a numbered list of facts. Rules:
 - Every figure must be cited as its tag, for example "the price is [F1]". Never write a digit yourself:
   no numbers, dates, percentages or amounts outside tags.
 - Use only the facts given. If something is not in the list, say it is not available.
+- A tag already carries its unit ($, %, days). Never put a unit or time word after a tag.
+- Use a tag only for the quantity its label names, and only in its section: Market cites price, market cap,
+  valuation and price history; Liquidity and trading cites liquidity, volume and pool age; Holders cites holder
+  facts; Security cites authority, honeypot and trust facts; This swap cites the Jupiter quote facts.
+- Yes/no facts read as "yes" or "no": write "mint authority live: [F6]", not "not live [F6]".
 - Do not give investment advice and do not predict prices.
 - Use exactly these Markdown sections: ## Market, ## Liquidity and trading, ## Holders, ## Security, ## This swap.
 - One to three plain sentences per section, under 220 words in total."""
@@ -41,6 +57,22 @@ def stray_numbers(text: str, context: dict) -> list[str]:
 
 def unknown_tags(text: str, known: set[str]) -> list[str]:
     return [t for t in TAG.findall(text) if t not in known]
+
+
+def misused_tags(text: str, facts: list[dict]) -> list[str]:
+    """Tags cited outside the section that owns their fact, or followed by a unit word."""
+    key_of = {f["id"]: f["key"] for f in facts}
+    problems, section = [], None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            section = line[3:].strip()
+            continue
+        allowed = SECTION_FACTS.get(section)
+        for tag in TAG.findall(line):
+            if allowed is not None and key_of.get(tag) not in allowed:
+                problems.append(f"{tag} ({key_of.get(tag)}) does not belong in the {section} section")
+    problems += [f"unit word after a tag: {m.group(0)!r}" for m in UNIT_AFTER_TAG.finditer(text)]
+    return problems
 
 
 def _llm_config() -> tuple[str, str, str] | None:
@@ -108,17 +140,19 @@ def write(sheet: FactSheet, context: dict, verdict: Verdict) -> tuple[str, str]:
                                                 f"Swap being checked: a buy worth the amount in the quote facts.\n"
                                                 f"Rule verdict: {verdict.decision.upper()} ({reasons})\n\nFacts:\n"
                                                 f"{fact_lines(sheet)}"}]
-        for _ in range(2):
+        for _ in range(3):
             try:
                 text = _ask(config, messages)
             except httpx.HTTPError as e:
                 return template_memo(sheet, context), f"template (model call failed: {str(e)[:80]})"
-            problems = stray_numbers(text, context) + unknown_tags(text, {f.id for f in sheet.facts})
+            problems = (stray_numbers(text, context) + unknown_tags(text, {f.id for f in sheet.facts})
+                        + misused_tags(text, [f.to_dict() for f in sheet.facts]))
             if not problems:
                 return text, f"model:{config[2]}"
             messages += [{"role": "assistant", "content": text},
-                         {"role": "user", "content": f"These are not allowed: {problems}. Rewrite with every figure "
-                                                     "as a fact tag and no other digits."}]
+                         {"role": "user", "content": f"Fix these problems and rewrite the whole memo: {problems}. "
+                                                     "Every figure is a fact tag in its own section, with no other "
+                                                     "digits and no unit word after a tag."}]
         return template_memo(sheet, context), "template (model kept writing untagged figures)"
     return template_memo(sheet, context), "template"
 

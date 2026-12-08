@@ -110,3 +110,19 @@ def test_verdict_cites_facts_that_exist():
     ids = {f.id for f in sheet.facts}
     for reason in decide(sheet, context).reasons:
         assert set(reason["facts"]) <= ids
+
+
+def test_fact_cited_in_the_wrong_section_is_caught():
+    bundle, bodies = build(responses())
+    volume = next(f["id"] for f in bundle["facts"] if f["key"] == "volume_24h")
+    bundle["memo"] = bundle["memo"].replace("## Holders\n", f"## Holders\nHolders traded [{volume}] today. ")
+    report = check(bundle, bodies, FakeFetcher(responses()))
+    assert report["status"] == "BLOCKED" and report["misused_tags"]
+
+
+def test_unit_word_after_a_tag_is_caught():
+    bundle, bodies = build(responses())
+    age = next(f["id"] for f in bundle["facts"] if f["key"] == "pool_age_days")
+    bundle["memo"] = bundle["memo"].replace(f"[{age}] old", f"[{age}] days old")
+    report = check(bundle, bodies, FakeFetcher(responses()))
+    assert any("unit word" in p for p in report["misused_tags"])

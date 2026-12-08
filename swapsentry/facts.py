@@ -165,7 +165,8 @@ def gather(fetcher: Fetcher, address: str, swap_usd: float) -> tuple[FactSheet, 
                   "score", "slow")
         ohlcv = fetcher.fetch("coingecko", f"onchain/networks/solana/pools/{top_pool}/ohlcv/day",
                               {"limit": 30, "currency": "usd"})
-        sheet.add("days_traded", "Days of daily price history (max 30)", [ohlcv], "fn:ohlcv_days", "count", "slow")
+        sheet.add("days_traded", "Length of the daily price history (max 30 days)", [ohlcv], "fn:ohlcv_days", "days",
+                  "slow")
         sheet.add("high_30d", "Highest price, last 30 days", [ohlcv], "fn:ohlcv_30d_high", "price", "slow")
         sheet.add("low_30d", "Lowest price, last 30 days", [ohlcv], "fn:ohlcv_30d_low", "price", "slow")
         sheet.add("change_30d", "Price change over the history window", [ohlcv], "fn:ohlcv_30d_change", "pct", "slow")
