@@ -39,8 +39,12 @@ def build(address: str, swap_usd: float = 100.0, fetcher: Fetcher | None = None)
     bodies = {r.id: r.body for r in fetcher.receipts}
     bundle["check"] = check(bundle, bodies, Fetcher())
     if bundle["check"]["status"] != "VERIFIED":
+        c = bundle["check"]
+        moved_only = not (c["stray_numbers"] or c["unknown_tags"] or c["misused_tags"] or c["tampered_receipts"])
+        text = ("Figures changed past tolerance while the memo was being written: the market is moving too fast "
+                "to vouch for these numbers." if moved_only else "The memo failed its own check.")
         reasons = [r for r in bundle["verdict"]["reasons"] if r["level"] != "allow"]
-        bundle["verdict"]["reasons"] = reasons + [{"level": "block", "text": "The memo failed its own check.", "facts": []}]
+        bundle["verdict"]["reasons"] = reasons + [{"level": "block", "text": text, "facts": c["failed_facts"]}]
         bundle["verdict"]["decision"] = "block"
     bundle["hash"] = seal(bundle)
     return bundle, bodies

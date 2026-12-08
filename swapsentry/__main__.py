@@ -1,7 +1,8 @@
-"""Command line: memo <mint> [--usd 100] [--record] | recheck <memo id> | keypair | serve"""
+"""Command line: memo, recheck, watch, mcp, keypair and serve. Run with --help for each."""
 
 import argparse
 import json
+import logging
 import sys
 
 import uvicorn
@@ -9,6 +10,8 @@ import uvicorn
 from . import chain
 from .checker import check
 from .memo import build, load, save
+from .mcp_server import main as mcp_main
+from .watch import watch
 
 
 def main() -> None:
@@ -22,14 +25,28 @@ def main() -> None:
     r.add_argument("memo_id")
     m.add_argument("--record", action="store_true", help="write the memo hash to Solana with the service wallet")
     sub.add_parser("keypair", help="create the service wallet (if missing) and print its address and balance")
+    w = sub.add_parser("watch", help="check new and trending Solana pools on a schedule, on its own")
+    w.add_argument("--usd", type=float, default=100.0)
+    w.add_argument("--per-round", type=int, default=5, help="new tokens to check each round")
+    w.add_argument("--interval", type=int, default=900, help="seconds between rounds")
+    w.add_argument("--rounds", type=int, help="stop after this many rounds (default: run until stopped)")
+    w.add_argument("--record", action="store_true", help="write each memo hash to Solana")
+    sub.add_parser("mcp", help="run the MCP server on stdio")
     s = sub.add_parser("serve", help="run the web app")
     s.add_argument("--port", type=int, default=8000)
     args = ap.parse_args()
+    logging.getLogger("httpx").setLevel(logging.WARNING)
 
     if args.cmd == "keypair":
         pubkey = chain.create_keypair()
         lamports = chain.rpc("getBalance", [str(pubkey)])["value"]
         print(f"{pubkey}  {lamports / 1e9} SOL on {chain.cluster()}  (file: {chain.keypair_path()})")
+        return
+    if args.cmd == "watch":
+        watch(args.usd, args.per_round, args.interval, args.record, args.rounds)
+        return
+    if args.cmd == "mcp":
+        mcp_main()
         return
     if args.cmd == "serve":
         uvicorn.run("swapsentry.app:app", host="0.0.0.0", port=args.port)
