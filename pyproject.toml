@@ -1,0 +1,13 @@
+[project]
+name = "swapsentry"
+version = "0.1.0"
+description = "Proof-checked due-diligence memos for Solana tokens, built on CoinGecko onchain data"
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = ["httpx>=0.27"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.setuptools]
+packages = ["swapsentry"]

@@ -1,0 +1,87 @@
+"""Receipts: every API response the agent reads, with where it came from, when, and a hash of what came back."""
+
+import hashlib
+import json
+import os
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+
+import httpx
+
+COINGECKO_PRO = "https://pro-api.coingecko.com/api/v3"
+COINGECKO_DEMO = "https://api.coingecko.com/api/v3"
+JUPITER = "https://lite-api.jup.ag/swap/v1"
+
+
+def canonical(obj: Any) -> bytes:
+    """Stable JSON bytes: sorted keys, no whitespace. Used for every hash SwapSentry publishes."""
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def sha256(obj: Any) -> str:
+    return hashlib.sha256(canonical(obj)).hexdigest()
+
+
+@dataclass
+class Receipt:
+    id: str
+    source: str  # "coingecko" or "jupiter"
+    path: str
+    params: dict
+    fetched_at: str
+    sha256: str
+    body: Any = field(repr=False)
+
+    def url(self) -> str:
+        """Public URL of the call, without any key."""
+        base = JUPITER if self.source == "jupiter" else "https://api.coingecko.com/api/v3"
+        query = "&".join(f"{k}={v}" for k, v in self.params.items())
+        return f"{base}/{self.path}" + (f"?{query}" if query else "")
+
+    def header(self) -> dict:
+        """The receipt without its body: what the memo bundle publishes and hashes."""
+        d = asdict(self)
+        d.pop("body")
+        d["url"] = self.url()
+        return d
+
+
+class Fetcher:
+    """Calls CoinGecko and Jupiter and keeps a receipt for every response."""
+
+    def __init__(self, cg_key: str | None = None, cg_plan: str | None = None, client: httpx.Client | None = None):
+        self.cg_key = cg_key or os.environ.get("COINGECKO_API_KEY")
+        if not self.cg_key:
+            raise RuntimeError("COINGECKO_API_KEY is not set. Copy .env.example to .env and add your key.")
+        plan = (cg_plan or os.environ.get("COINGECKO_PLAN", "pro")).lower()
+        self.cg_base = COINGECKO_PRO if plan == "pro" else COINGECKO_DEMO
+        self.cg_header = "x-cg-pro-api-key" if plan == "pro" else "x-cg-demo-api-key"
+        self.client = client or httpx.Client(timeout=30)
+        self.receipts: list[Receipt] = []
+
+    def _get(self, url: str, params: dict, headers: dict) -> Any:
+        for attempt in range(5):
+            r = self.client.get(url, params=params, headers=headers)
+            if r.status_code == 429 or r.status_code >= 500:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            r.raise_for_status()
+            return r.json()
+        r.raise_for_status()
+
+    def fetch(self, source: str, path: str, params: dict | None = None, keep: bool = True) -> Receipt:
+        params = dict(params or {})
+        if source == "coingecko":
+            body = self._get(f"{self.cg_base}/{path}", params, {self.cg_header: self.cg_key})
+        elif source == "jupiter":
+            body = self._get(f"{JUPITER}/{path}", params, {})
+        else:
+            raise ValueError(f"unknown source {source!r}")
+        receipt = Receipt(id=f"R{len(self.receipts) + 1}", source=source, path=path, params=params,
+                          fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                          sha256=sha256(body), body=body)
+        if keep:
+            self.receipts.append(receipt)
+        return receipt
