@@ -33,6 +33,7 @@ SYSTEM = """You write short due-diligence memos about Solana tokens for traders 
 You receive a numbered list of facts. Rules:
 - Every figure must be cited as its tag, for example "the price is [F1]". Never write a digit yourself:
   no numbers, dates, percentages or amounts outside tags, and no numbers spelled out as words.
+- You may write "24h" and "top 10" as they are, for example "the 24h price change was [F17]".
 - To say how long the price history is, cite its length fact, for example "over [F19] of price history".
 - Use only the facts given. If something is not in the list, say it is not available.
 - A tag already carries its unit ($, %, days). Never put a unit or time word after a tag.

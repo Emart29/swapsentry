@@ -162,7 +162,7 @@ def gather(fetcher: Fetcher, address: str, swap_usd: float) -> tuple[FactSheet, 
         context["top_pool_name"] = resolve(pool.body, f"{a}/name")
         sheet.add("pool_liquidity", "Liquidity in the deepest pool", [pool], f"ptr:{a}/reserve_in_usd", "usd", "slow")
         sheet.add("pool_age_days", "Age of the deepest pool", [pool], "fn:pool_age_days", "days", "slow")
-        sheet.add("pool_change_24h", "Price change, last 24h", [pool], f"ptr:{a}/price_change_percentage/h24", "pct", "live")
+        sheet.add("pool_change_24h", "24h price change", [pool], f"ptr:{a}/price_change_percentage/h24", "pct", "live")
         sheet.add("pool_vol_liq", "24h volume to liquidity in the deepest pool", [pool], "fn:pool_volume_to_liquidity",
                   "score", "slow")
         ohlcv = fetcher.fetch("coingecko", f"onchain/networks/solana/pools/{top_pool}/ohlcv/day",
