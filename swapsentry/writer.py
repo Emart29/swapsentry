@@ -36,13 +36,23 @@ You receive a numbered list of facts. Rules:
   valuation and price history; Liquidity and trading cites liquidity, volume and pool age; Holders cites holder
   facts; Security cites authority, honeypot and trust facts; This swap cites the Jupiter quote facts.
 - Yes/no facts read as "yes" or "no": write "mint authority live: [F6]", not "not live [F6]".
+- The facts are listed under the section that may cite them. Cite each fact only in that section.
+
+Example of the style (the tags are placeholders):
+## Liquidity and trading
+The deepest pool holds [F15] and is [F16] old; across all pools liquidity is [F5] against a daily volume of [F4].
 - Do not give investment advice and do not predict prices.
 - Use exactly these Markdown sections: ## Market, ## Liquidity and trading, ## Holders, ## Security, ## This swap.
 - One to three plain sentences per section, under 220 words in total."""
 
 
 def fact_lines(sheet: FactSheet) -> str:
-    return "\n".join(f"[{f.id}] {f.label}: {fmt(f.value, f.unit)}" for f in sheet.facts)
+    """The facts grouped under the section that may cite them, so the writer sees where each one belongs."""
+    out = []
+    for section, keys in SECTION_FACTS.items():
+        rows = [f"[{f.id}] {f.label}: {fmt(f.value, f.unit)}" for f in sheet.facts if f.key in keys]
+        out.append(f"## {section}\n" + ("\n".join(rows) if rows else "(no facts)"))
+    return "\n\n".join(out)
 
 
 def stray_numbers(text: str, context: dict) -> list[str]:

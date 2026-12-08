@@ -38,10 +38,23 @@ def decide(sheet: FactSheet, context: dict) -> Verdict:
 
     if (x := f("honeypot")) and _yes(x.value):
         v.flag("block", "Flagged as a honeypot: buyers may not be able to sell.", [x.id])
+    # Stablecoins and protocol tokens keep these authorities by design; for a verified, listed issuer they are a
+    # trust-in-the-issuer warning rather than a block.
+    verified = f("gt_verified")
+    known_issuer = bool(context.get("coin_id")) and verified is not None and _yes(verified.value)
+    issuer_facts = [verified.id] if known_issuer else []
     if (x := f("mint_authority")) and _yes(x.value):
-        v.flag("block", "Mint authority is still live: the supply can be inflated at any time.", [x.id])
+        if known_issuer:
+            v.flag("warn", "The issuer can still mint more: normal for stablecoins and protocol tokens, "
+                           "but you are trusting the issuer.", [x.id, *issuer_facts])
+        else:
+            v.flag("block", "Mint authority is still live: the supply can be inflated at any time.", [x.id])
     if (x := f("freeze_authority")) and _yes(x.value):
-        v.flag("block", "Freeze authority is still live: holders' tokens can be frozen.", [x.id])
+        if known_issuer:
+            v.flag("warn", "The issuer can freeze holders' tokens: normal for stablecoins and protocol tokens, "
+                           "but you are trusting the issuer.", [x.id, *issuer_facts])
+        else:
+            v.flag("block", "Freeze authority is still live: holders' tokens can be frozen.", [x.id])
 
     if "quote_error" in context:
         v.flag("block", "Jupiter found no route to buy this token with USDC.", [])

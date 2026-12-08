@@ -171,6 +171,9 @@ def gather(fetcher: Fetcher, address: str, swap_usd: float) -> tuple[FactSheet, 
         sheet.add("low_30d", "Lowest price, last 30 days", [ohlcv], "fn:ohlcv_30d_low", "price", "slow")
         sheet.add("change_30d", "Price change over the history window", [ohlcv], "fn:ohlcv_30d_change", "pct", "slow")
 
+    if address == USDC_MINT:  # the buy is priced in USDC, so there is no swap to quote
+        context["quote_note"] = "No swap quote: USDC is the currency the buy is priced in."
+        return sheet, context
     try:
         quote = fetcher.fetch("jupiter", "quote", {"inputMint": USDC_MINT, "outputMint": address,
                                                     "amount": int(swap_usd * 1e6), "slippageBps": 100})

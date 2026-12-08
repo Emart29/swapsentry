@@ -14,10 +14,10 @@ MINT = "TestMint1111111111111111111111111111111111111"
 POOL = "Pool111111111111111111111111111111111111111"
 
 
-def responses(mint_authority: str = "no", price: str = "0.5") -> dict:
+def responses(mint_authority: str = "no", price: str = "0.5", coin_id: str | None = None) -> dict:
     a = {"name": "Test", "symbol": "TST", "decimals": 6, "price_usd": price, "fdv_usd": "500000",
          "market_cap_usd": "400000", "volume_usd": {"h24": "90000"}, "total_reserve_in_usd": "300000",
-         "coingecko_coin_id": None}
+         "coingecko_coin_id": coin_id}
     info = {"mint_authority": mint_authority, "freeze_authority": "no", "is_honeypot": "no", "gt_score": 70.0,
             "gt_verified": True, "categories": ["Meme"], "developer_holding_percentage": "1.0",
             "holders": {"count": 5000, "distribution_percentage": {"top_10": "30.0"}}}
@@ -126,3 +126,9 @@ def test_unit_word_after_a_tag_is_caught():
     bundle["memo"] = bundle["memo"].replace(f"[{age}] old", f"[{age}] days old")
     report = check(bundle, bodies, FakeFetcher(responses()))
     assert any("unit word" in p for p in report["misused_tags"])
+
+
+def test_listed_verified_issuer_with_mint_authority_is_a_warning_not_a_block():
+    bundle, _ = build(responses(mint_authority="yes", coin_id="usd-coin"))
+    assert bundle["verdict"]["decision"] == "warn"
+    assert any("trusting the issuer" in r["text"] for r in bundle["verdict"]["reasons"])
