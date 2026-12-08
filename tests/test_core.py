@@ -132,3 +132,11 @@ def test_listed_verified_issuer_with_mint_authority_is_a_warning_not_a_block():
     bundle, _ = build(responses(mint_authority="yes", coin_id="usd-coin"))
     assert bundle["verdict"]["decision"] == "warn"
     assert any("trusting the issuer" in r["text"] for r in bundle["verdict"]["reasons"])
+
+
+def test_unexpected_response_shape_drops_the_fact_instead_of_crashing():
+    data = responses()
+    data[f"onchain/networks/solana/tokens/{MINT}/top_holders"] = {"data": []}
+    bundle, _ = build(data)
+    assert "top1_pct" not in {f["key"] for f in bundle["facts"]}
+    assert bundle["check"]["status"] == "VERIFIED"

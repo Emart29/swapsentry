@@ -37,6 +37,8 @@ def resolve(body: Any, pointer: str) -> Any:
     node = body
     for part in pointer.strip("/").split("/"):
         if isinstance(node, list):
+            if not part.lstrip("-").isdigit():  # the response has a list where the rule expects an object
+                return None
             idx = int(part)
             node = node[idx] if -len(node) <= idx < len(node) else None
         elif isinstance(node, dict):
