@@ -22,7 +22,8 @@ def fmt(value: Any, unit: str) -> str:
         return f"{value:,.0f}"
     if unit == "days":
         if value * 24 < 1:
-            return f"{max(value * 1440, 1):.0f} minutes"
+            minutes = max(round(value * 1440), 1)
+            return f"{minutes} minute" + ("" if minutes == 1 else "s")
         if value < 1:
             return f"{value * 24:.1f} hours"
         if float(value).is_integer():
