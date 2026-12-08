@@ -5,6 +5,6 @@ COPY --chown=user pyproject.toml README.md LICENSE ./
 COPY --chown=user swapsentry ./swapsentry
 RUN pip install --no-cache-dir .
 USER user
-ENV SWAPSENTRY_MEMO_DIR=/home/user/app/memos PORT=7860
+ENV SWAPSENTRY_MEMO_DIR=/home/user/app/memos
 EXPOSE 7860
-CMD ["sh", "-c", "uvicorn swapsentry.app:app --host 0.0.0.0 --port ${PORT}"]
+CMD ["sh", "-c", "uvicorn swapsentry.app:app --host 0.0.0.0 --port ${PORT:-7860}"]
