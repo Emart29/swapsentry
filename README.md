@@ -113,7 +113,7 @@ on the `solana` network:
 | `/onchain/networks/solana/new_pools`, `/trending_pools` | What watch mode checks next |
 
 The checker calls the same endpoints a second time to recompute each fact. Each memo shows the receipts with links
-to the calls. Data is attributed on the page: "Data: CoinGecko API".
+to the calls. The page credits the data with "Powered by CoinGecko API" under the memo, the check and the receipts.
 
 ## How Solana is used
 
