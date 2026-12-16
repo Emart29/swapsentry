@@ -7,7 +7,7 @@ import sys
 
 import uvicorn
 
-from . import chain
+from . import chain, tracing
 from .checker import check
 from .memo import build, load, save
 from .mcp_server import main as mcp_main
@@ -35,6 +35,7 @@ def main() -> None:
     s = sub.add_parser("serve", help="run the web app")
     s.add_argument("--port", type=int, default=8000)
     args = ap.parse_args()
+    tracing.init()
     logging.getLogger("httpx").setLevel(logging.WARNING)
 
     if args.cmd == "keypair":

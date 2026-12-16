@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import chain
+from . import chain, tracing
 from .checker import check
 from .memo import MEMO_DIR, build, load, save, seal
 from .receipts import Fetcher
@@ -24,6 +24,7 @@ FREE_PER_HOUR = int(os.environ.get("SWAPSENTRY_FREE_PER_HOUR", "30"))  # across 
 WATCH_INTERVAL_S = int(os.environ.get("SWAPSENTRY_WATCH_INTERVAL", "0"))  # 0 keeps watch mode off
 REQUEST_TTL_S = 900
 
+tracing.init()  # before the app exists, so the FastAPI integration wraps it
 app = FastAPI(title="SwapSentry")
 lock = threading.Lock()
 pending: dict[str, dict] = {}

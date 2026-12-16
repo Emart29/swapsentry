@@ -5,7 +5,11 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import __version__
+import uuid
+
+import sentry_sdk.ai
+
+from . import __version__, tracing
 from .checker import check
 from .facts import gather
 from .receipts import Fetcher, sha256
@@ -23,6 +27,18 @@ def seal(bundle: dict) -> str:
 
 def build(address: str, swap_usd: float = 100.0, fetcher: Fetcher | None = None) -> tuple[dict, dict]:
     """Gather, decide, write and check a memo. Returns (bundle, receipt bodies)."""
+    with tracing.agent_span(f"Check a buy of {swap_usd:g} USDC of Solana token {address}") as span:
+        sentry_sdk.ai.set_conversation_id(f"memo-{uuid.uuid4().hex[:12]}")
+        bundle, bodies = _build(address, swap_usd, fetcher)
+        span.set_attribute("gen_ai.output.messages", json.dumps([{"role": "assistant", "parts": [
+            {"type": "text", "content": bundle["memo_rendered"]}]}]))
+        for key, value in (("decision", bundle["verdict"]["decision"]), ("check", bundle["check"]["status"]),
+                           ("writer", bundle["writer"]), ("receipts", len(bundle["receipts"]))):
+            span.set_attribute(f"swapsentry.{key}", value)
+        return bundle, bodies
+
+
+def _build(address: str, swap_usd: float, fetcher: Fetcher | None) -> tuple[dict, dict]:
     fetcher = fetcher or Fetcher()
     sheet, context = gather(fetcher, address, swap_usd)
     verdict = decide(sheet, context)

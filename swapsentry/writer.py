@@ -6,6 +6,7 @@ import time
 
 import httpx
 
+from . import tracing
 from .facts import FactSheet
 from .fmt import fmt
 from .verdict import Verdict
@@ -99,12 +100,17 @@ def _llm_config() -> tuple[str, str, str] | None:
     return None
 
 
-def _ask(config: tuple[str, str, str], messages: list[dict]) -> str:
-    """One chat completion, retried while the provider reports it is busy."""
+def _ask(config: tuple[str, str, str], messages: list[dict], turn: int = 1) -> str:
+    """One chat completion, retried while the provider reports it is busy. Each HTTP attempt is its own chat span."""
     base, key, model = config
     for attempt in range(4):
-        r = httpx.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"}, timeout=120,
-                       json={"model": model, "messages": messages, "temperature": 0.2})
+        with tracing.chat_span(model, messages, turn) as span:
+            r = httpx.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key}"}, timeout=120,
+                           json={"model": model, "messages": messages, "temperature": 0.2})
+            if r.status_code >= 400:
+                tracing.fail(span, f"http_{r.status_code}")
+            else:
+                tracing.record_chat(span, r.json())
         if r.status_code not in (429, 500, 502, 503) or attempt == 3:
             break
         time.sleep(2 * (attempt + 1))
@@ -155,15 +161,16 @@ def write(sheet: FactSheet, context: dict, verdict: Verdict) -> tuple[str, str]:
                                                 f"Swap being checked: a buy worth the amount in the quote facts.\n"
                                                 f"Rule verdict: {verdict.decision.upper()} ({reasons})\n\nFacts:\n"
                                                 f"{fact_lines(sheet)}"}]
-        for _ in range(3):
+        for turn in range(1, 4):
             try:
-                text = _ask(config, messages)
+                text = _ask(config, messages, turn)
             except httpx.HTTPError as e:
                 return template_memo(sheet, context), f"template (model call failed: {str(e)[:80]})"
             problems = (stray_numbers(text, context) + unknown_tags(text, {f.id for f in sheet.facts})
                         + misused_tags(text, [f.to_dict() for f in sheet.facts]))
             if not problems:
                 return text, f"model:{config[2]}"
+            tracing.writer_rejected(turn, problems)
             messages += [{"role": "assistant", "content": text},
                          {"role": "user", "content": f"Fix these problems and rewrite the whole memo: {problems}. "
                                                      "Every figure is a fact tag in its own section, with no other "

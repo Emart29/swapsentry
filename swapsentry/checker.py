@@ -23,6 +23,7 @@ def agrees(old, new, unit: str, tolerance: str) -> bool:
 def check(bundle: dict, bodies: dict, fetcher: Fetcher | None = None) -> dict:
     """Recheck a memo bundle. Returns a report whose status is VERIFIED only if every check passed."""
     fetcher = fetcher or Fetcher()
+    fetcher.phase = "recheck"
     receipts = {r["id"]: r for r in bundle["receipts"]}
     tampered = [rid for rid, body in bodies.items() if sha256(body) != receipts[rid]["sha256"]]
 

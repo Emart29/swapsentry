@@ -10,6 +10,8 @@ from typing import Any
 
 import httpx
 
+from . import tracing
+
 COINGECKO_PRO = "https://pro-api.coingecko.com/api/v3"
 COINGECKO_DEMO = "https://api.coingecko.com/api/v3"
 JUPITER = "https://lite-api.jup.ag/swap/v1"
@@ -60,6 +62,7 @@ class Fetcher:
         self.cg_header = "x-cg-pro-api-key" if plan == "pro" else "x-cg-demo-api-key"
         self.client = client or httpx.Client(timeout=30)
         self.receipts: list[Receipt] = []
+        self.phase = "gather"  # shown on each tool span: gather (memo facts) or recheck (checker)
 
     def _get(self, url: str, params: dict, headers: dict) -> Any:
         for attempt in range(5):
@@ -73,12 +76,15 @@ class Fetcher:
 
     def fetch(self, source: str, path: str, params: dict | None = None, keep: bool = True) -> Receipt:
         params = dict(params or {})
-        if source == "coingecko":
-            body = self._get(f"{self.cg_base}/{path}", params, {self.cg_header: self.cg_key})
-        elif source == "jupiter":
-            body = self._get(f"{JUPITER}/{path}", params, {})
-        else:
-            raise ValueError(f"unknown source {source!r}")
+        with tracing.tool_span(source, path, params, self.phase) as span:
+            if source == "coingecko":
+                body = self._get(f"{self.cg_base}/{path}", params, {self.cg_header: self.cg_key})
+            elif source == "jupiter":
+                body = self._get(f"{JUPITER}/{path}", params, {})
+            else:
+                raise ValueError(f"unknown source {source!r}")
+            span.set_attribute("gen_ai.tool.call.result",
+                               json.dumps({"sha256": sha256(body), "bytes": len(json.dumps(body))}))
         receipt = Receipt(id=f"R{len(self.receipts) + 1}", source=source, path=path, params=params,
                           fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                           sha256=sha256(body), body=body)
