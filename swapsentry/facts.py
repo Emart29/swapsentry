@@ -18,6 +18,10 @@ TOLERANCE = {"live": 0.05, "slow": 0.10, "exact": 0.0}
 PCT_POINTS = {"live": 2.0, "slow": 5.0, "exact": 0.0}
 
 
+# A fact's label is shown to the writer model as is. Keep digits out of labels: the writer may not write a digit
+# outside a fact tag, so a label like "a 100 USDC buy" made it copy the number and get its memo rejected.
+
+
 @dataclass
 class Fact:
     id: str
@@ -128,6 +132,13 @@ class FactSheet:
 def gather(fetcher: Fetcher, address: str, swap_usd: float) -> tuple[FactSheet, dict]:
     """Fetch everything SwapSentry knows about a Solana token and turn it into facts. Returns (facts, context)."""
     base = f"onchain/networks/solana/tokens/{address}"
+    # Top holders is a paid-plan endpoint: on a Demo key it always fails, so it is not called.
+    paid = fetcher.cg_plan != "demo"
+    quote_params = {"inputMint": USDC_MINT, "outputMint": address, "amount": int(swap_usd * 1e6), "slippageBps": 100}
+    fetcher.prefetch([("coingecko", base, None), ("coingecko", f"{base}/info", None),
+                      ("coingecko", f"{base}/pools", {"page": 1})]
+                     + ([("coingecko", f"{base}/top_holders", None)] if paid else [])
+                     + ([("jupiter", "quote", quote_params)] if address != USDC_MINT else []))
     token = fetcher.fetch("coingecko", base)
     info = fetcher.fetch("coingecko", f"{base}/info")
     sheet = FactSheet()
@@ -140,13 +151,15 @@ def gather(fetcher: Fetcher, address: str, swap_usd: float) -> tuple[FactSheet, 
     sheet.add("mint_authority", "Mint authority still live", [info], f"ptr:{a}/mint_authority", "flag", "exact")
     sheet.add("freeze_authority", "Freeze authority still live", [info], f"ptr:{a}/freeze_authority", "flag", "exact")
     sheet.add("honeypot", "Honeypot check", [info], f"ptr:{a}/is_honeypot", "flag", "exact")
-    sheet.add("gt_score", "GeckoTerminal trust score (0-100)", [info], f"ptr:{a}/gt_score", "score", "slow")
+    sheet.add("gt_score", "GeckoTerminal trust score (higher is safer)", [info], f"ptr:{a}/gt_score", "score", "slow")
     sheet.add("gt_verified", "GeckoTerminal verified", [info], f"ptr:{a}/gt_verified", "flag", "exact")
     sheet.add("holders", "Holder count", [info], f"ptr:{a}/holders/count", "count", "slow")
     sheet.add("top10_pct", "Share held by the top 10 wallets", [info],
               f"ptr:{a}/holders/distribution_percentage/top_10", "pct", "slow")
     sheet.add("dev_pct", "Share held by the developer wallet", [info], f"ptr:{a}/developer_holding_percentage", "pct", "slow")
     try:
+        if not paid:
+            raise httpx.HTTPStatusError("top holders need a paid CoinGecko plan", request=None, response=None)
         holders = fetcher.fetch("coingecko", f"{base}/top_holders")
         sheet.add("top1_pct", "Share held by the largest wallet", [holders], f"ptr:{a}/holders/0/percentage", "pct", "slow")
     except httpx.HTTPStatusError:  # top holders are a paid-plan endpoint; a Demo key simply goes without this fact
@@ -158,6 +171,9 @@ def gather(fetcher: Fetcher, address: str, swap_usd: float) -> tuple[FactSheet, 
                "symbol": resolve(token.body, f"{a}/symbol"), "coin_id": resolve(token.body, f"{a}/coingecko_coin_id"),
                "categories": resolve(info.body, f"{a}/categories") or [], "top_pool": top_pool}
     if top_pool:
+        fetcher.prefetch([("coingecko", f"onchain/networks/solana/pools/{top_pool}", None),
+                          ("coingecko", f"onchain/networks/solana/pools/{top_pool}/ohlcv/day",
+                           {"limit": 30, "currency": "usd"})])
         pool = fetcher.fetch("coingecko", f"onchain/networks/solana/pools/{top_pool}")
         context["top_pool_name"] = resolve(pool.body, f"{a}/name")
         sheet.add("pool_liquidity", "Liquidity in the deepest pool", [pool], f"ptr:{a}/reserve_in_usd", "usd", "slow")
@@ -177,9 +193,8 @@ def gather(fetcher: Fetcher, address: str, swap_usd: float) -> tuple[FactSheet, 
         context["quote_note"] = "No swap quote: USDC is the currency the buy is priced in."
         return sheet, context
     try:
-        quote = fetcher.fetch("jupiter", "quote", {"inputMint": USDC_MINT, "outputMint": address,
-                                                    "amount": int(swap_usd * 1e6), "slippageBps": 100})
-        sheet.add("quote_price", f"Price Jupiter quotes for a {swap_usd:g} USDC buy", [quote, token], "fn:quote_price",
+        quote = fetcher.fetch("jupiter", "quote", quote_params)
+        sheet.add("quote_price", "Price Jupiter quotes for the buy being checked", [quote, token], "fn:quote_price",
                   "price", "live")
         sheet.add("quote_gap", "Quote price above the CoinGecko price", [quote, token], "fn:quote_gap", "pct", "live")
         sheet.add("quote_impact", "Price impact Jupiter reports for the buy", [quote], "fn:quote_impact", "pct", "live")

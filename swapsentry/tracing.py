@@ -4,12 +4,15 @@ Tracing is off unless SENTRY_DSN is set, so the app runs the same without a Sent
 """
 
 import json
+import logging
 import os
 import re
 from contextlib import contextmanager
 
 import sentry_sdk
+import sentry_sdk.traces
 from sentry_sdk import logger
+from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.traces import SpanStatus
 
 from . import __version__
@@ -29,6 +32,9 @@ def init() -> bool:
         traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "1.0")),
         data_collection={"gen_ai": {"inputs": True, "outputs": True}},
         ca_certs=os.environ.get("SSL_CERT_FILE") or None,
+        # The app's own warnings and errors (including watch-mode skips) go to Sentry Logs next to the traces.
+        integrations=[LoggingIntegration(level=logging.WARNING)],
+        _experiments={"agent_setup_complete": True},
     )
     return True
 
@@ -45,7 +51,11 @@ def _text(messages: list[dict]) -> str:
 
 @contextmanager
 def agent_span(task: str):
-    """The whole memo run: gather facts (tools), decide, write (model), check (tools again)."""
+    """The whole memo run: gather facts (tools), decide, write (model), check (tools again).
+
+    A memo started outside any request (the CLI, watch mode) gets its own trace, so each run reads on its own."""
+    if sentry_sdk.get_current_span() is None:
+        sentry_sdk.traces.new_trace()
     with sentry_sdk.start_span(name=f"invoke_agent {AGENT}", attributes={
         "sentry.op": "gen_ai.invoke_agent",
         "gen_ai.operation.name": "invoke_agent",

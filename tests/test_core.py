@@ -39,6 +39,10 @@ def responses(mint_authority: str = "no", price: str = "0.5", coin_id: str | Non
 class FakeFetcher(Fetcher):
     def __init__(self, data: dict) -> None:
         self.data, self.receipts = data, []
+        self.cg_plan, self.phase = "pro", "gather"
+
+    def prefetch(self, calls):
+        """The fake answers instantly, so there is nothing to run at the same time."""
 
     def fetch(self, source, path, params=None, keep=True):
         body = copy.deepcopy(self.data["quote" if source == "jupiter" else path])
@@ -147,3 +151,32 @@ def test_number_spelled_out_in_words_is_caught_but_fixed_terms_are_not():
     bundle["memo"] += "\nThe top ten wallets traded over the last twenty-four hours, the highest in thirty days."
     report = check(bundle, bodies, FakeFetcher(responses()))
     assert report["stray_numbers"] == ["thirty"]
+
+
+def test_prefetch_keeps_receipt_ids_in_call_order(monkeypatch):
+    """Calls made at the same time still get the receipt ids they would get one by one."""
+    import random
+    import time as _time
+
+    monkeypatch.setenv("COINGECKO_API_KEY", "test")
+    f = Fetcher()
+
+    def slow(source, path, params):
+        _time.sleep(random.random() / 50)
+        return {"path": path}
+
+    f._call = slow
+    calls = [("coingecko", f"p{i}", None) for i in range(8)]
+    f.prefetch(calls)
+    ids = [f.fetch(*c).body["path"] for c in calls]
+    assert ids == [f"p{i}" for i in range(8)]
+    assert [r.id for r in f.receipts] == [f"R{i + 1}" for i in range(8)]
+    assert not f._prefetched
+
+
+def test_fact_labels_carry_no_figures_the_writer_could_copy():
+    """Labels go to the model word for word; a digit in one gets copied into the memo and the memo rejected."""
+    from swapsentry.writer import stray_numbers
+
+    sheet, _ = gather(FakeFetcher(responses()), MINT, 100.0)
+    assert {f.label: stray_numbers(f.label, {}) for f in sheet.facts if stray_numbers(f.label, {})} == {}

@@ -27,6 +27,7 @@ def check(bundle: dict, bodies: dict, fetcher: Fetcher | None = None) -> dict:
     receipts = {r["id"]: r for r in bundle["receipts"]}
     tampered = [rid for rid, body in bodies.items() if sha256(body) != receipts[rid]["sha256"]]
 
+    fetcher.prefetch([(r["source"], r["path"], r["params"]) for r in receipts.values()])
     fresh = {}
     for rid, r in receipts.items():
         fresh[rid] = fetcher.fetch(r["source"], r["path"], r["params"], keep=False).body
