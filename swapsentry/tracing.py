@@ -66,10 +66,13 @@ def agent_span(task: str):
 
 
 @contextmanager
-def tool_span(source: str, path: str, params: dict, phase: str):
-    """One CoinGecko or Jupiter call. phase is gather (memo facts) or recheck (the checker's fresh copy)."""
+def tool_span(source: str, path: str, params: dict, phase: str, parent=None):
+    """One CoinGecko or Jupiter call. phase is gather (memo facts) or recheck (the checker's fresh copy).
+
+    parent: the agent span, passed in by calls that run on worker threads so they sit side by side under it."""
     name = tool_name(source, path)
-    with sentry_sdk.start_span(name=f"execute_tool {name}", attributes={
+    extra = {"parent_span": parent} if parent is not None else {}
+    with sentry_sdk.start_span(name=f"execute_tool {name}", **extra, attributes={
         "sentry.op": "gen_ai.execute_tool",
         "gen_ai.operation.name": "execute_tool",
         "gen_ai.tool.name": name,

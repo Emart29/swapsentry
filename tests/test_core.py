@@ -161,7 +161,7 @@ def test_prefetch_keeps_receipt_ids_in_call_order(monkeypatch):
     monkeypatch.setenv("COINGECKO_API_KEY", "test")
     f = Fetcher()
 
-    def slow(source, path, params):
+    def slow(source, path, params, parent=None):
         _time.sleep(random.random() / 50)
         return {"path": path}
 

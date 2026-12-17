@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import httpx
+import sentry_sdk
 
 from . import tracing
 
@@ -78,9 +79,9 @@ class Fetcher:
             return r.json()
         r.raise_for_status()
 
-    def _call(self, source: str, path: str, params: dict) -> Any:
+    def _call(self, source: str, path: str, params: dict, parent=None) -> Any:
         """One API call, traced as a tool span."""
-        with tracing.tool_span(source, path, params, self.phase) as span:
+        with tracing.tool_span(source, path, params, self.phase, parent) as span:
             if source == "coingecko":
                 body = self._get(f"{self.cg_base}/{path}", params, {self.cg_header: self.cg_key})
             elif source == "jupiter":
@@ -98,12 +99,17 @@ class Fetcher:
     def prefetch(self, calls: list[tuple[str, str, dict | None]]) -> None:
         """Make independent calls at the same time. fetch() then takes each result in its usual order,
         so receipt ids stay the same as when the calls ran one by one."""
+        parent = sentry_sdk.get_current_span()
+
         def one(call):
             source, path, params = call
-            try:
-                return call, self._call(source, path, dict(params or {})), None
-            except httpx.HTTPError as e:
-                return call, None, e
+            # Each thread gets its own scope, and its tool span hangs off the agent span explicitly. Threads that
+            # shared a scope nested each other's spans in the trace.
+            with sentry_sdk.new_scope():
+                try:
+                    return call, self._call(source, path, dict(params or {}), parent), None
+                except httpx.HTTPError as e:
+                    return call, None, e
 
         with ThreadPoolExecutor(max_workers=max(1, len(calls))) as pool:
             futures = [pool.submit(contextvars.copy_context().run, one, c) for c in calls]  # keep the trace context
