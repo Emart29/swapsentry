@@ -28,6 +28,7 @@ button:disabled { opacity:.5; cursor:wait; }
 .warn { background:color-mix(in srgb, var(--warn) 20%, transparent); color:var(--warn); }
 .block { background:color-mix(in srgb, var(--block) 20%, transparent); color:var(--block); }
 .verified { background:color-mix(in srgb, var(--allow) 20%, transparent); color:var(--allow); }
+.partial { background:color-mix(in srgb, var(--warn) 20%, transparent); color:var(--warn); }
 .blocked { background:color-mix(in srgb, var(--block) 20%, transparent); color:var(--block); }
 .meta { color:var(--muted); font-size:13px; }
 .tag { color:var(--accent); cursor:pointer; font-size:12px; border:1px solid var(--line); border-radius:6px; padding:0 4px; margin-left:2px; }
@@ -35,7 +36,7 @@ ul.reasons { padding-left:18px; margin:6px 0; }
 table { width:100%; border-collapse:collapse; font-size:13px; }
 th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
 th { color:var(--muted); font-weight:600; }
-td.ok { color:var(--allow); } td.bad { color:var(--block); }
+td.ok { color:var(--allow); } td.bad { color:var(--block); } td.na { color:var(--warn); }
 a { color:var(--accent); }
 .wrap { overflow-x:auto; }
 code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12px; word-break:break-all; }
@@ -86,7 +87,7 @@ async function api(path, body) {
 function status(t) { $("#status").textContent = t; }
 function busy(b) { $("#pay").disabled = $("#free").disabled = b; }
 
-function fmtVal(v) { return typeof v === "number" ? (Math.abs(v) < 0.01 ? v.toPrecision(4) : v.toLocaleString(undefined,{maximumFractionDigits:4})) : String(v); }
+function fmtVal(v) { return v === null ? "–" : typeof v === "number" ? (Math.abs(v) < 0.01 ? v.toPrecision(4) : v.toLocaleString(undefined,{maximumFractionDigits:4})) : String(v); }
 
 function memoHtml(md) {
   return md.split(/\n/).map((line) => {
@@ -104,7 +105,7 @@ function render(m) {
     const f = m.facts.find((x) => x.id === r.id) || {};
     const links = (f.receipts || []).map((id) => `<a href="${esc(rec[id]?.url)}" target="_blank" rel="noopener">${id}</a>`).join(" ");
     return `<tr id="row-${r.id}"><td>${r.id}</td><td>${esc(r.label)}</td><td class="mono">${esc(fmtVal(r.value))}</td>
-      <td class="mono">${esc(fmtVal(r.recheck))}</td><td class="${r.ok ? "ok" : "bad"}">${r.ok ? "matches" : "differs"}</td><td>${links}</td></tr>`;
+      <td class="mono">${esc(fmtVal(r.recheck))}</td><td class="${r.ok === null ? "na" : r.ok ? "ok" : "bad"}">${r.ok === null ? "not rechecked (paid data)" : r.ok ? "matches" : "differs"}</td><td>${links}</td></tr>`;
   }).join("");
   const receipts = m.receipts.map((r) => `<tr><td>${r.id}</td><td>${esc(r.source)}</td><td class="mono"><a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.path)}</a></td>
       <td class="mono">${esc(r.fetched_at)}</td><td class="mono">${esc(r.sha256.slice(0,16))}…</td></tr>`).join("");

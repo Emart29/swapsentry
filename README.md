@@ -24,6 +24,8 @@ Dec 8, 2026.
 - **An independent check.** Before release, the checker re-fetches every receipt and recomputes each fact. The
   memo is blocked if a figure moved past its tolerance, if the prose contains a number that is not a fact, if a
   fact is cited for the wrong claim, or if a stored response was edited after it was hashed.
+  If a later recheck runs on an API plan that cannot read an endpoint (top holders on a Demo key), those facts are
+  shown as not rechecked and the status is PARTIAL, never VERIFIED.
 - **A record on Solana.** The memo hash, verdict and mint go into a Memo-program transaction. The Verify button
   reads that transaction back and recomputes the memo's hash.
 - **Three ways to use it:** the web page (pay 0.001 SOL with Phantom on devnet, or use the free check), an MCP

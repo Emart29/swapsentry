@@ -2,6 +2,7 @@
 
 import copy
 
+import httpx
 import pytest
 
 from swapsentry import memo as memo_mod
@@ -180,3 +181,34 @@ def test_fact_labels_carry_no_figures_the_writer_could_copy():
 
     sheet, _ = gather(FakeFetcher(responses()), MINT, 100.0)
     assert {f.label: stray_numbers(f.label, {}) for f in sheet.facts if stray_numbers(f.label, {})} == {}
+
+
+class PaidOnlyFetcher(FakeFetcher):
+    """A server whose plan may not read one endpoint, like top holders on a Demo key."""
+    code = 401
+
+    def fetch(self, source, path, params=None, keep=True):
+        if path.endswith("/info"):
+            request = httpx.Request("GET", "https://example.test")
+            raise httpx.HTTPStatusError("refused", request=request, response=httpx.Response(self.code, request=request))
+        return super().fetch(source, path, params, keep)
+
+
+def test_facts_the_plan_cannot_refetch_are_partial_never_verified():
+    bundle, bodies = build(responses())
+    report = check(bundle, bodies, PaidOnlyFetcher(responses()))
+    assert report["status"] == "PARTIAL" and report["not_rechecked"] and not report["failed_facts"]
+
+
+def test_a_real_failure_still_blocks_when_some_facts_cannot_be_refetched():
+    bundle, bodies = build(responses(price="0.5"))
+    report = check(bundle, bodies, PaidOnlyFetcher(responses(price="0.6")))
+    assert report["status"] == "BLOCKED" and report["failed_facts"]
+
+
+def test_other_api_errors_are_not_hidden_as_partial():
+    bundle, bodies = build(responses())
+    fetcher = PaidOnlyFetcher(responses())
+    fetcher.code = 404
+    with pytest.raises(httpx.HTTPStatusError):
+        check(bundle, bodies, fetcher)
